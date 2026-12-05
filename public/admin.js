@@ -36,6 +36,9 @@ const state = {
   currentOrder: null,
   currentEmailFrom: "",
   currentOrderItems: [],
+  currentDay: null,
+  dayRoute: null,
+  routeSaving: false,
   reminders: null,
   blockAck: false,
 };
@@ -227,7 +230,13 @@ function bindEvents() {
     const cell = event.target.closest("button[data-date]");
     if (cell) loadDay(cell.dataset.date);
   });
-  $("#day-schedule").addEventListener("click", (event) => {
+  $("#day-schedule").addEventListener("click", async (event) => {
+    const move = event.target.closest("[data-route-move]");
+    if (move) {
+      event.preventDefault();
+      await moveStop(move.dataset.orderId, move.dataset.routeMove);
+      return;
+    }
     const item = event.target.closest("[data-order-id]");
     if (item) openOrder(item.dataset.orderId);
   });
@@ -786,6 +795,8 @@ function renderCalendar(data) {
 async function loadDay(date) {
   try {
     const data = await api(`/api/admin/schedule?date=${encodeURIComponent(date)}`);
+    state.currentDay = date;
+    state.dayRoute = data.route || null;
     $("#day-panel").hidden = false;
     $("#day-panel-title").textContent = data.label;
     const day = data.day;
@@ -807,22 +818,91 @@ async function loadDay(date) {
           </div>`).join("")}</div>`
       : "";
 
-    const ordersHtml = data.orders.length
-      ? data.orders.map((order) => `
-        <div class="sched-item" data-order-id="${esc(order.id)}" style="cursor:pointer">
+    const route = data.route;
+    const routeSummary = route && route.stops.length
+      ? `<div class="route-summary">
           <div>
-            <div class="when">${esc(order.window_label || "Delivery day")}</div>
-            <div class="who">${esc(order.customer_name)} <span class="badge ${esc(order.status)}">${esc(STATUS_LABELS[order.status] || order.status)}</span></div>
-            <div class="what">${esc(order.itemsSummary || "")}</div>
+            <strong>${route.manual ? "Your saved stop order" : "Suggested driving order"}</strong>
+            <span>${route.stops.length} ${route.stops.length === 1 ? "stop" : "stops"} · ${route.totalMiles.toFixed(1)} mi · ${driveTime(route.totalMinutes)}</span>
           </div>
-          <div class="what" style="text-align:right">${esc(order.postcode)}<br>${money(order.total_pence)}</div>
-        </div>`).join("")
-      : `<p class="empty" style="padding:18px 0">No orders on this day.</p>`;
+          <p>Includes return to the yard. Estimated at ${route.speedMph} mph plus ${route.minutesPerDrop} min per drop. Move a stop with the arrows if you disagree.</p>
+        </div>`
+      : "";
 
-    $("#day-schedule").innerHTML = windowHtml + blocksHtml + ordersHtml;
+    const byId = new Map((data.orders || []).map((order) => [order.id, order]));
+    const ordersHtml = route && route.stops.length
+      ? route.stops.map((stop) => {
+          const order = byId.get(stop.orderId);
+          if (!order) return "";
+          const first = stop.position === 1;
+          const last = stop.position === route.stops.length;
+          const from = stop.fromLabel.charAt(0).toUpperCase() + stop.fromLabel.slice(1);
+          return `
+            <div class="sched-item route-stop" data-order-id="${esc(order.id)}">
+              <div class="route-stop-main">
+                <span class="route-stop-number" aria-label="Stop ${stop.position}">${stop.position}</span>
+                <div>
+                  <div class="when">${esc(from)} · ${stop.legMiles.toFixed(1)} mi · ${stop.legMinutes} min</div>
+                  <div class="who">${esc(order.customer_name)} <span class="badge ${esc(order.status)}">${esc(STATUS_LABELS[order.status] || order.status)}</span></div>
+                  <div class="what">${esc(order.itemsSummary || "")} · ${esc(order.postcode)}</div>
+                  <div class="route-cumulative">${stop.cumulativeMiles.toFixed(1)} mi from the yard so far</div>
+                </div>
+              </div>
+              <div class="route-stop-side">
+                <div class="what">${paymentBadge(order)} ${money(order.total_pence)}</div>
+                <div class="route-stop-moves">
+                  <button type="button" data-route-move="up" data-order-id="${esc(order.id)}" ${first || state.routeSaving ? "disabled" : ""} aria-label="Move ${esc(order.customer_name)} earlier">↑</button>
+                  <button type="button" data-route-move="down" data-order-id="${esc(order.id)}" ${last || state.routeSaving ? "disabled" : ""} aria-label="Move ${esc(order.customer_name)} later">↓</button>
+                </div>
+              </div>
+            </div>`;
+        }).join("")
+      : data.orders.length
+        ? data.orders.map((order) => `
+          <div class="sched-item" data-order-id="${esc(order.id)}" style="cursor:pointer">
+            <div>
+              <div class="when">${esc(order.window_label || "Delivery day")}</div>
+              <div class="who">${esc(order.customer_name)} <span class="badge ${esc(order.status)}">${esc(STATUS_LABELS[order.status] || order.status)}</span></div>
+              <div class="what">${esc(order.itemsSummary || "")}</div>
+            </div>
+            <div class="what" style="text-align:right">${esc(order.postcode)}<br>${money(order.total_pence)}</div>
+          </div>`).join("")
+        : `<p class="empty" style="padding:18px 0">No orders on this day.</p>`;
+
+    $("#day-schedule").innerHTML = windowHtml + routeSummary + blocksHtml + ordersHtml;
   } catch (err) {
     toast(err.message || "The day schedule could not be loaded.", "error");
   }
+}
+
+async function moveStop(orderId, direction) {
+  if (!state.dayRoute || !state.currentDay || state.routeSaving) return;
+  const ids = state.dayRoute.stops.map((stop) => stop.orderId);
+  const index = ids.indexOf(orderId);
+  const target = direction === "up" ? index - 1 : index + 1;
+  if (index < 0 || target < 0 || target >= ids.length) return;
+  [ids[index], ids[target]] = [ids[target], ids[index]];
+  state.routeSaving = true;
+  try {
+    await api("/api/admin/orders/route", {
+      method: "POST",
+      body: { date: state.currentDay, orderIds: ids },
+    });
+    toast("Stop order saved.");
+    state.routeSaving = false;
+    await loadDay(state.currentDay);
+  } catch (err) {
+    state.routeSaving = false;
+    toast(err.message || "The stop order could not be saved.", "error");
+    await loadDay(state.currentDay);
+  }
+}
+
+function driveTime(minutes) {
+  const total = Math.max(0, Math.round(Number(minutes) || 0));
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  return hours ? `${hours}h ${mins}m` : `${mins}m`;
 }
 
 /* ---------- Availability ---------- */

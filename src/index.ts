@@ -69,7 +69,8 @@ import {
   type CheckoutSession,
 } from "./stripe";
 import { TRUCK_UNITS_PER_DAY, addDays, formatLongDate, todayLondon, windowById } from "./time";
-import { DELIVERY_ZONES } from "./zones";
+import { DELIVERY_ZONES, zoneForDate } from "./zones";
+import { planDayRoute, type DayRoute } from "./route";
 import {
   maybeSendMorningReminders,
   remindersOverview,
@@ -167,6 +168,29 @@ async function serveAsset(c: any, path: string): Promise<Response> {
   return c.env.ASSETS.fetch(
     new Request(url.toString(), { method: "GET", headers: c.req.raw.headers }),
   );
+}
+
+function routeResponse(route: DayRoute) {
+  return {
+    manual: route.manual,
+    totalMiles: route.totalMiles,
+    totalDrivingMinutes: route.totalDrivingMinutes,
+    totalMinutes: route.totalMinutes,
+    returnMiles: route.returnMiles,
+    roundMiles: route.roundMiles,
+    speedMph: route.speedMph,
+    minutesPerDrop: route.minutesPerDrop,
+    stops: route.stops.map((stop) => ({
+      orderId: stop.order.id,
+      position: stop.position,
+      district: stop.district,
+      areaMiles: stop.areaMiles,
+      legMiles: stop.legMiles,
+      legMinutes: stop.legMinutes,
+      cumulativeMiles: stop.cumulativeMiles,
+      fromLabel: stop.fromLabel,
+    })),
+  };
 }
 
 function jsonError(err: unknown) {
@@ -626,14 +650,64 @@ adminApi.get("/schedule", async (c) => {
     includePast: true,
     includeNotes: true,
   });
+  const dayOrders = orders.results ?? [];
+  const zone = zoneForDate(date);
+  const route = zone ? planDayRoute(dayOrders, zone) : null;
   return c.json({
     date,
     label: formatLongDate(date),
-    orders: (orders.results ?? []).map((o) => ({ ...o, itemsSummary: o.items_summary })),
+    orders: (route ? route.stops.map((stop) => stop.order) : dayOrders).map((o) => ({
+      ...o,
+      itemsSummary: o.items_summary,
+    })),
+    route: route ? routeResponse(route) : null,
     blocks: blocks.results ?? [],
     day: availability.days[0] ?? null,
     calendar: availability.calendar,
   });
+});
+
+adminApi.post("/orders/route", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const date = String(body.date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new ValidationError("Choose a delivery day.");
+  if (!Array.isArray(body.orderIds) || !body.orderIds.length) {
+    throw new ValidationError("Choose at least one stop.");
+  }
+  if (body.orderIds.length > 100) throw new ValidationError("That is too many stops for one day.");
+  const ids: string[] = body.orderIds.map((id: unknown) => String(id));
+  if (new Set(ids).size !== ids.length) throw new ValidationError("Each stop can only appear once.");
+  const zone = zoneForDate(date);
+  if (!zone) throw new ValidationError("There is no delivery round on that day.");
+
+  const activeRows = await c.env.DB.prepare(
+    `SELECT * FROM orders WHERE delivery_date = ?
+       AND status NOT IN ('cancelled','refunded','expired','abandoned')`,
+  )
+    .bind(date)
+    .all<OrderRow>();
+  const active = activeRows.results ?? [];
+  if (active.length !== ids.length || !ids.every((id) => active.some((row) => row.id === id))) {
+    throw new ValidationError("The day's stops have changed. Reload the day and try again.");
+  }
+
+  const now = new Date().toISOString();
+  await c.env.DB.batch(
+    ids.map((id, index) =>
+      c.env.DB.prepare(
+        "UPDATE orders SET route_order = ?, updated_at = ? WHERE id = ? AND delivery_date = ?",
+      ).bind(index + 1, now, id, date),
+    ),
+  );
+
+  const updated = await c.env.DB.prepare(
+    `SELECT * FROM orders WHERE delivery_date = ?
+       AND status NOT IN ('cancelled','refunded','expired','abandoned')
+     ORDER BY route_order, created_at`,
+  )
+    .bind(date)
+    .all<OrderRow>();
+  return c.json({ ok: true, route: routeResponse(planDayRoute(updated.results ?? [], zone)) });
 });
 
 adminApi.get("/calendar", async (c) => {

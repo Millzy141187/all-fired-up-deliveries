@@ -35,6 +35,10 @@ Prices are clearly marked test prices.
   status filter, detail drawer, status changes and permanent order deletion
   (removes the order, its truck-space hold and its calendar event).
 - Calendar-style month view plus a per-day delivery schedule.
+- Suggested stop order for each delivery day: same postcode districts stay
+  together and the run sweeps outward, with miles and estimated driving time
+  between stops and the total (including the return to the yard). Up/down arrows
+  save a manual order that sticks.
 - Availability manager: close whole delivery days, see truck space used per
   day, add an internal note, remove blocks.
 - Warning when closing a day that already has paid orders:
@@ -131,6 +135,7 @@ Blocks create a corresponding **“Blocked — no deliveries”** calendar event
 | Rounds | Dereham & Swaffham Mon · Norwich Tue (online) · Ipswich, King's Lynn and Cambridge are call-us only |
 | Delivery area | Within 20 road miles of the yard (Dereham 4 · Norwich 20) |
 | Booking | Delivery date only; arrival time texted on the day |
+| Stop order | Grouped by postcode district, then outward; estimated at 20 mph plus 4 min per drop |
 | Payment | Card (Stripe test) or cash on delivery |
 | Truck capacity | 5 dumpy-bag equivalents per day |
 | Product space | Dumpy bag 1 · 20 nets 1 · 2m³ loose 3 · 3m³ loose 4.5 · kindling 0.1 · firelighters 0.05 · coal 0.25 |
@@ -193,6 +198,7 @@ Key files:
 - `src/orders.ts` — validation, reservations, payment finalisation, status changes
 - `src/zones.ts` — postcode districts and weekday rounds
 - `src/availability.ts` — truck-space capacity, notice period, blocks, calendar busy merging
+- `src/route.ts` — suggested stop order and manual stop positions for each delivery day
 - `src/reminders.ts` — delivery-day reminder emails
 - `src/google.ts` — OAuth, calendar discovery, busy lookup, events
 - `src/stripe.ts` — Checkout sessions and webhook verification

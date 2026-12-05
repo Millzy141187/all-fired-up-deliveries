@@ -451,6 +451,26 @@ table.orders .money { font-weight: 800; white-space: nowrap; }
 .sched-item .who { font-weight: 700; font-size: 0.88rem; }
 .sched-item .what { font-size: 0.76rem; color: var(--muted); }
 .sched-item.block { border-left-color: var(--red); background: #fdf5f2; }
+.route-summary { border: 1px solid #d9c8ad; background: #f7efe2; border-radius: 9px; padding: 11px 13px; display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; align-items: center; }
+.route-summary strong { display: block; font-size: 0.84rem; }
+.route-summary span { font-size: 0.78rem; color: #4b5d4c; font-weight: 700; }
+.route-summary p { font-size: 0.72rem; color: var(--muted); max-width: 520px; }
+.route-stop { align-items: center; flex-wrap: nowrap; }
+.route-stop-main { display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 0; }
+.route-stop-number { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; background: var(--green); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.8rem; }
+.route-stop .when { color: var(--green); }
+.route-cumulative { font-size: 0.7rem; color: var(--muted); margin-top: 3px; }
+.route-stop-side { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; }
+.route-stop-side .what { text-align: right; }
+.route-stop-moves { display: flex; gap: 5px; }
+.route-stop-moves button { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 6px; width: 29px; height: 29px; font-size: 1rem; line-height: 1; font-weight: 800; }
+.route-stop-moves button:hover:not(:disabled) { border-color: var(--amber-dark); background: #fff9ef; }
+.route-stop-moves button:disabled { opacity: 0.35; cursor: default; }
+@media (max-width: 640px) {
+  .route-stop { flex-wrap: wrap; }
+  .route-stop-side { width: 100%; flex-direction: row; justify-content: space-between; align-items: center; }
+  .route-stop-side .what { text-align: left; }
+}
 
 .block-day-row { display: grid; grid-template-columns: 140px 1fr auto; gap: 12px; align-items: center; padding: 11px 12px; border-bottom: 1px solid #efe4d2; }
 .block-day-row:last-child { border-bottom: 0; }

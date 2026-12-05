@@ -249,6 +249,7 @@ export async function buildReservation(
     window_label: "",
     band: "",
     zone: zone.name,
+    route_order: 0,
     space_units: units,
     subtotal_pence: subtotal,
     delivery_pence: delivery,

@@ -83,6 +83,8 @@ export interface OrderRow {
   window_label: string;
   band: string;
   zone: string;
+  /** Manual stop position in its delivery day; 0 uses the suggested order. */
+  route_order: number;
   space_units: number;
   subtotal_pence: number;
   delivery_pence: number;
@@ -288,6 +290,7 @@ CREATE TABLE IF NOT EXISTS orders (
   window_label TEXT NOT NULL DEFAULT '',
   band TEXT NOT NULL DEFAULT '',
   zone TEXT NOT NULL DEFAULT '',
+  route_order INTEGER NOT NULL DEFAULT 0,
   space_units REAL NOT NULL DEFAULT 0,
   subtotal_pence INTEGER NOT NULL DEFAULT 0,
   delivery_pence INTEGER NOT NULL DEFAULT 0,
@@ -400,7 +403,7 @@ async function initialise(db: D1Database): Promise<void> {
     const ready = await db
       .prepare("SELECT value FROM settings WHERE key = 'schema_version'")
       .first<{ value: string }>();
-    if (ready?.value === "7") return;
+    if (ready?.value === "8") return;
   } catch {
     // A fresh D1 database has no settings table yet.
   }
@@ -420,6 +423,7 @@ async function initialise(db: D1Database): Promise<void> {
     "ALTER TABLE orders ADD COLUMN zone TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE orders ADD COLUMN space_units REAL NOT NULL DEFAULT 0",
     "ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'card'",
+    "ALTER TABLE orders ADD COLUMN route_order INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE blocks ADD COLUMN band TEXT NOT NULL DEFAULT ''",
   ]) {
     try {
@@ -580,7 +584,7 @@ async function initialise(db: D1Database): Promise<void> {
   if (capacityStatements.length) await db.batch(capacityStatements);
 
   // Written last so a partially completed first boot is retried.
-  await setSetting(db, "schema_version", "7");
+  await setSetting(db, "schema_version", "8");
 }
 
 export async function getSetting(db: D1Database, key: string): Promise<string | null> {

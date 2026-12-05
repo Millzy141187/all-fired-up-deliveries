@@ -8,6 +8,8 @@
     "build": "esbuild src/index.ts --bundle --format=esm --outfile=dist/index.js --platform=neutral --target=es2022",
     "dev": "wrangler dev --local --ip 0.0.0.0 --port 3000",
     "start": "npm run build && npm run dev",
+    "build:route": "esbuild src/route.ts --bundle --format=esm --outfile=dist/route.mjs --platform=neutral --target=es2022",
+    "test": "npm run build:route && node --test test/*.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
